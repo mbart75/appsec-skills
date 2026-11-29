@@ -11,6 +11,11 @@
   - `tests/secret-recipes.sh` covers `A="…" # note`, `A='…' # note`, `A="…#…"` and a real continuation followed by a `NAME=value` line, `A='…\'…' # note`, and checks that no value, comment or continued line appears in either output.
   - Not re-measured on the bench: the recipes are checked by `tests/secret-recipes.sh`.
 
+- **`appsec-review`: who counts as a maintainer for a written acceptance, and what happens to a risk others bear.** A blind held-out measurement on public repositories never used for tuning (2026-11) found two defects of the acceptance rule of step 5.2.
+  - A risk borne only by the project's own people (a CI comment on its pull requests) was rated as a Low finding instead of an accepted risk: the reviewer read "anyone else" as including whoever reads a pull request comment. Step 5.2 now says that people who work in the project's own repository, CI or review tooling count as maintainers; users, deployers and installers of what the project ships do not.
+  - A risk borne by others, which therefore stays out of Accepted risks, was dismissed as documented, by design, with no finding and no open question. Step 5.2 now says that such a risk is a finding, or an Open question if it cannot be rated, and is never dismissed as documented or by design.
+  - The accepted-risk row of the step 4 table and the step 5 summary in `report-template.md` follow. Wording only: no other rule changes. Not re-measured.
+
 ## 0.8.0 (2026-11-11)
 
 Rating rules of `appsec-review` reworked (entries below, from bench v2 to the two held-out tests). The rules were tuned on bench v1 and v2, then checked on five public repositories never used for tuning. Reviewed model Claude Haiku 5.5, two runs per repository and arm, one Claude Sonnet 5.5 judge per run, blind to the arm, keys frozen (SHA-256) before the first run. Evidence kept locally, summarised here.
