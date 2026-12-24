@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`run-scanners.sh`: ShellCheck also reads `*.command` files**, the scripts macOS runs on a double-click. Only `*.sh` and `*.bash` were looked for: in a repository whose only shell scripts are `.command` files, the summary said "not relevant, no shell scripts", and next to other scripts they were left out without a word.
+  - The list of extensions is now written once, for the search that decides whether ShellCheck runs and for the one that feeds it.
+  - A `.command` file written for a shell ShellCheck does not read (zsh) comes out as SC1071, so it is no longer silent either.
+  - New test `tests/run-scanners-shellcheck.sh`, run in CI. Before the fix, 4 of its 9 checks fail; with it, 9/9.
+  - Still not covered: shell scripts without an extension, such as Git hooks.
+  - Not re-measured on the bench: no bench application has a `.command` file.
+
 - **`appsec-review`: Accepted risks says "None" and nothing else when nothing is accepted.** In bench v7 (`verify` mode, 2026-11-10), both runs rightly kept the finding `open` and quoted the acceptance added after the report in it, then still wrote under Accepted risks, after "None", a note that this acceptance is not counted.
   - `report-template.md`, Accepted risks line: "None" with nothing after it; an acceptance that step 5.2 or `verify` does not count (for example one added or widened by the change under review or after the report, a risk others bear, a false premise) is quoted in its finding only. Step 5 of `SKILL.md`, `verify` paragraph: Accepted risks does not mention the added acceptance.
   - Wording only: no rating rule changes. Not re-measured.

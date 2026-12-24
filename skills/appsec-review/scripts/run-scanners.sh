@@ -280,13 +280,16 @@ else
   skipped bandit "no Python files"
 fi
 
-if has_files -name '*.sh' -o -name '*.bash'; then
+# .command: the scripts macOS runs on a double-click. One list for both searches below, so that
+# no extension is looked for in one and forgotten in the other.
+shell_scripts=(-name '*.sh' -o -name '*.bash' -o -name '*.command')
+if has_files "${shell_scripts[@]}"; then
   if have shellcheck; then
     # --norc: no .shellcheckrc. Inline "# shellcheck disable=" comments cannot be turned off.
     list_settings shellcheck .shellcheckrc shellcheckrc -- 'shellcheck disable:kept'
     run shellcheck shellcheck.json in_neutral sh -c \
-      'find "$1" -path "*/node_modules" -prune -o -path "*/.git" -prune -o -type f \( -name "*.sh" -o -name "*.bash" \) -print0 | xargs -0 shellcheck --norc -f json > "$2"' \
-      _ "$repo" "$out/shellcheck.json"
+      'repo="$1"; out="$2"; shift 2; find "$repo" -path "*/node_modules" -prune -o -path "*/.git" -prune -o -type f \( "$@" \) -print0 | xargs -0 shellcheck --norc -f json > "$out"' \
+      _ "$repo" "$out/shellcheck.json" "${shell_scripts[@]}"
   else
     missing shellcheck "brew install shellcheck"
   fi
