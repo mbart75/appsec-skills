@@ -187,7 +187,7 @@ if have gitleaks; then
     src="$work/tree"
     mkdir -p "$src"
     find "$repo" -mindepth 1 -maxdepth 1 ! -name .git -exec cp -RP {} "$src/" \;
-    [ -d "$src/.gitleaksignore" ] && [ ! -L "$src/.gitleaksignore" ] || rm -f "$src/.gitleaksignore"
+    if [ -L "$src/.gitleaksignore" ] || [ ! -d "$src/.gitleaksignore" ]; then rm -f "$src/.gitleaksignore"; fi
   fi
   run gitleaks gitleaks-files.json sh -c 'cd "$1" && shift && exec "$@"' _ "$src" \
     gitleaks dir . "${gl_flags[@]}" --report-path "$out/gitleaks-files.json"
