@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.8.1 (2026-12-24)
+
+**Security release: update if you review repositories you do not control.** The settings files of a reviewed repository could still reach gitleaks, Semgrep and Checkov, and make Checkov run code on the reviewer's machine (first entry below).
+
 - **Security, `run-scanners.sh`: the reviewed repository could still put its own settings in front of gitleaks, Semgrep and Checkov.** These three have no option to ignore the settings files of the repository they scan, so the script removes them from a copy. It looked for them by name, and trusted the exit code of the search. By the way it names its files or sets the rights of its folders, a repository could keep them in place: findings and secrets hidden, and code run on the reviewer's machine when Checkov is installed.
   - Affected: every release up to 0.8.0. The protections added in 0.7.4 (gitleaks), 0.7.5 (Checkov) and 0.7.7 (Semgrep) could be bypassed. A plain clone is enough on a file system that ignores case (macOS and Windows by default); elsewhere it takes a folder or an archive that carries its own rights.
   - Whether a folder holds a settings file is now asked to the file system, by opening the name the scanner opens. The copy is made writable before the files are removed, then checked: if one is still there, the scanner does not run and the summary says `NOT RUN`.
