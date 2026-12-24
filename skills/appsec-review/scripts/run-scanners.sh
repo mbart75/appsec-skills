@@ -52,7 +52,9 @@ esac
 mkdir -p "$out" || exit 2
 
 have() { command -v "$1" >/dev/null 2>&1; }
-has_files() { find "$repo" -path '*/node_modules' -prune -o -path '*/.git' -prune -o -type f \( "$@" \) -print -quit | grep -q .; }
+# What find printed counts, not how it ended: one folder it cannot read makes it fail, even when it
+# found the file, and the scanner would be called irrelevant.
+has_files() { [ -n "$(find "$repo" -path '*/node_modules' -prune -o -path '*/.git' -prune -o -type f \( "$@" \) -print -quit)" ]; }
 
 summary=()
 record() { summary+=("$(printf '%-18s %-14s %s' "$1" "$2" "$3")"); }
@@ -112,17 +114,32 @@ list_settings() { # scanner, settings file names..., --, "comment:ignored" or "c
   [ -s "$file" ] || rm -f "$file"
 }
 
-# Copies the repository without .git, node_modules and the named settings files, for a scanner
-# that would otherwise obey them.
+# Scanners with no option to ignore the repository's settings files get a copy without them. Whether
+# a folder holds such a file is asked to the file system, by opening the name the scanner will open,
+# never by comparing names: macOS and Windows open .CHECKOV.YAML, and a few look-alike letters, for
+# .checkov.yaml. A folder that has the name of a settings file is code to scan, not settings.
+# sh -c "$on_settings" _ <command> "<file names>" <folders...>: runs the command on each one found.
+on_settings='action="$1"; names="$2"; shift 2
+for d in "$@"; do for n in $names; do
+  if [ -L "$d/$n" ] || { [ -e "$d/$n" ] && [ ! -d "$d/$n" ]; }; then $action "$d/$n"; fi
+done; done'
+has_named() { # file names...
+  [ -n "$(find "$repo" -path '*/node_modules' -prune -o -path '*/.git' -prune -o -type d -exec sh -c "$on_settings" _ echo "$*" {} +)" ]
+}
+# Copies the repository without .git, node_modules and the named settings files. Fails if one of
+# them is still in the copy: the scanner must then not run, since some settings load code.
 copy_without() { # destination, file names...
-  local dest="$1" names=() n
+  local dest="$1"
   shift
-  for n in "$@"; do names+=(-o -name "$n"); done
   mkdir -p "$dest"
   find "$repo" -mindepth 1 -maxdepth 1 ! -name .git ! -name node_modules -exec cp -RP {} "$dest/" \;
-  find "$dest" \( "${names[@]:1}" \) -exec rm -f {} +
+  # The copy keeps the rights of the repository's folders, and nothing can be removed from a
+  # read-only one. chmod -R does not follow the symbolic links it meets.
+  chmod -R u+rwX "$dest"
+  find "$dest" -type d -exec sh -c "$on_settings" _ 'rm -f' "$*" {} +
+  [ -z "$(find "$dest" -type d -exec sh -c "$on_settings" _ echo "$*" {} +)" ]
 }
-has_named() { find "$repo" -path '*/node_modules' -prune -o -path '*/.git' -prune -o -name "$1" -print -quit | grep -q .; }
+not_clean() { record "$1" "NOT RUN" "could not take the repository's own $2 out of the copy to scan: look at it by hand"; }
 
 # Absolute paths in a report made on a copy name the copy: point them back at the repository.
 repoint() { # report, copy
@@ -146,7 +163,7 @@ if have gitleaks; then
       [ -n "${!var:-}" ] && echo "Environment variable $var was set (ignored)"
     done
     find "$repo" -path '*/node_modules' -prune -o -path '*/.git' -prune -o \
-      \( -name '.gitleaks.toml' -o -name '.gitleaksignore' \) -print | sed 's/^/Settings file (ignored): /'
+      \( -iname '.gitleaks.toml' -o -iname '.gitleaksignore' \) -print | sed 's/^/Settings file (ignored): /'
     grep -rIl --exclude-dir=.git --exclude-dir=node_modules -e 'gitleaks:allow' "$repo" 2>/dev/null \
       | sed 's/^/Mentions gitleaks:allow (ignored): /'
   } > "$settings"
@@ -165,10 +182,12 @@ if have gitleaks; then
 
   src="$repo"
   if [ -e "$repo/.gitleaksignore" ] || [ -L "$repo/.gitleaksignore" ]; then
-    # Copy everything but .git (which gitleaks dir skips) and the root .gitleaksignore.
+    # Copy everything but .git (which gitleaks dir skips) and the root .gitleaksignore, removed from
+    # the copy by the name gitleaks opens, whatever its spelling in the repository.
     src="$work/tree"
     mkdir -p "$src"
-    find "$repo" -mindepth 1 -maxdepth 1 ! -name .git ! -name .gitleaksignore -exec cp -RP {} "$src/" \;
+    find "$repo" -mindepth 1 -maxdepth 1 ! -name .git -exec cp -RP {} "$src/" \;
+    if [ -L "$src/.gitleaksignore" ] || [ ! -d "$src/.gitleaksignore" ]; then rm -f "$src/.gitleaksignore"; fi
   fi
   run gitleaks gitleaks-files.json sh -c 'cd "$1" && shift && exec "$@"' _ "$src" \
     gitleaks dir . "${gl_flags[@]}" --report-path "$out/gitleaks-files.json"
@@ -239,12 +258,15 @@ elif have semgrep || have opengrep; then
   # internal, so the scan runs on a copy without them (and without .git, so no .gitignore applies).
   list_settings "$sg" .semgrepignore -- 'nosem:ignored'
   sg_src="$repo"
+  sg_clean=1
   if has_named .semgrepignore; then
     sg_src="$out/.semgrep-work"
     rm -rf "$sg_src"
-    copy_without "$sg_src" .semgrepignore
+    copy_without "$sg_src" .semgrepignore || sg_clean=0
   fi
-  if [ "$sg" = semgrep ]; then
+  if [ "$sg_clean" -eq 0 ]; then
+    not_clean "$sg" .semgrepignore
+  elif [ "$sg" = semgrep ]; then
     # Semgrep keeps its log and settings under the home folder, which sandboxed agents
     # (Codex, for one) cannot write: point it at a folder inside the output directory.
     mkdir -p "$out/.semgrep-home"
@@ -256,7 +278,7 @@ elif have semgrep || have opengrep; then
       --output "$out/opengrep.json" --quiet "$sg_src"
   fi
   if [ "$sg_src" != "$repo" ]; then
-    [ -s "$out/$sg.json" ] && repoint "$out/$sg.json" "$sg_src"
+    [ "$sg_clean" -eq 1 ] && [ -s "$out/$sg.json" ] && repoint "$out/$sg.json" "$sg_src"
     rm -rf "$sg_src"
   fi
 else
@@ -280,13 +302,16 @@ else
   skipped bandit "no Python files"
 fi
 
-if has_files -name '*.sh' -o -name '*.bash'; then
+# .command: the scripts macOS runs on a double-click. One list for both searches below, so that
+# no extension is looked for in one and forgotten in the other.
+shell_scripts=(-name '*.sh' -o -name '*.bash' -o -name '*.command')
+if has_files "${shell_scripts[@]}"; then
   if have shellcheck; then
     # --norc: no .shellcheckrc. Inline "# shellcheck disable=" comments cannot be turned off.
     list_settings shellcheck .shellcheckrc shellcheckrc -- 'shellcheck disable:kept'
     run shellcheck shellcheck.json in_neutral sh -c \
-      'find "$1" -path "*/node_modules" -prune -o -path "*/.git" -prune -o -type f \( -name "*.sh" -o -name "*.bash" \) -print0 | xargs -0 shellcheck --norc -f json > "$2"' \
-      _ "$repo" "$out/shellcheck.json"
+      'repo="$1"; out="$2"; shift 2; find "$repo" -path "*/node_modules" -prune -o -path "*/.git" -prune -o -type f \( "$@" \) -print0 | xargs -0 shellcheck --norc -f json > "$out"' \
+      _ "$repo" "$out/shellcheck.json" "${shell_scripts[@]}"
   else
     missing shellcheck "brew install shellcheck"
   fi
@@ -359,7 +384,7 @@ if has_files -name '*.tf' -o -name 'Dockerfile' -o -name '*.yaml' -o -name '*.ym
     settings="$out/checkov-repo-settings.txt"
     {
       find "$repo" -path '*/node_modules' -prune -o -path '*/.git' -prune -o \
-        \( -name '.checkov.yaml' -o -name '.checkov.yml' \) -print | sed 's/^/Settings file (ignored): /'
+        \( -iname '.checkov.yaml' -o -iname '.checkov.yml' \) -print | sed 's/^/Settings file (ignored): /'
       grep -rIl --exclude-dir=.git --exclude-dir=node_modules -e 'checkov:skip' "$repo" 2>/dev/null \
         | sed 's/^/Mentions checkov:skip (kept): /'
     } > "$settings"
@@ -375,13 +400,17 @@ if has_files -name '*.tf' -o -name 'Dockerfile' -o -name '*.yaml' -o -name '*.ym
     rm -rf "$work"
     mkdir -p "$work/cwd"
     src="$repo"
-    if has_named .checkov.yaml || has_named .checkov.yml; then
+    if has_named .checkov.yaml .checkov.yml; then
       src="$work/tree"
-      copy_without "$src" .checkov.yaml .checkov.yml
+      copy_without "$src" .checkov.yaml .checkov.yml || src=""
     fi
-    run checkov checkov.json sh -c 'cd "$1" && checkov -d "$2" --quiet --compact -o json > "$3"' _ "$work/cwd" "$src" "$out/checkov.json"
-    if [ "$src" != "$repo" ] && [ -s "$out/checkov.json" ]; then
-      repoint "$out/checkov.json" "$src"
+    if [ -z "$src" ]; then
+      not_clean checkov ".checkov.yaml or .checkov.yml"
+    else
+      run checkov checkov.json sh -c 'cd "$1" && checkov -d "$2" --quiet --compact -o json > "$3"' _ "$work/cwd" "$src" "$out/checkov.json"
+      if [ "$src" != "$repo" ] && [ -s "$out/checkov.json" ]; then
+        repoint "$out/checkov.json" "$src"
+      fi
     fi
     rm -rf "$work"
   else
