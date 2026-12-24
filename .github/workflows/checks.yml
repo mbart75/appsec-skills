@@ -90,6 +90,9 @@ jobs:
       - name: ShellCheck gets every kind of shell script
         run: bash tests/run-scanners-shellcheck.sh
 
+      - name: Settings files cannot hide from the clean-up behind folder rights
+        run: bash tests/run-scanners-hidden-settings.sh
+
       - name: The commands for looking at a secret print no secret
         run: bash tests/secret-recipes.sh
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Security, `run-scanners.sh`: the reviewed repository could still put its own settings in front of gitleaks, Semgrep and Checkov.** These three have no option to ignore the settings files of the repository they scan, so the script removes them from a copy. It looked for them by name, and trusted the exit code of the search. By the way it names its files or sets the rights of its folders, a repository could keep them in place: findings and secrets hidden, and code run on the reviewer's machine when Checkov is installed.
+  - Affected: every release up to 0.8.0. The protections added in 0.7.4 (gitleaks), 0.7.5 (Checkov) and 0.7.7 (Semgrep) could be bypassed. A plain clone is enough on a file system that ignores case (macOS and Windows by default); elsewhere it takes a folder or an archive that carries its own rights.
+  - Whether a folder holds a settings file is now asked to the file system, by opening the name the scanner opens. The copy is made writable before the files are removed, then checked: if one is still there, the scanner does not run and the summary says `NOT RUN`.
+  - An unreadable folder no longer makes a scanner "not relevant" when it has files to scan.
+  - A folder that has the name of a settings file is scanned as code by gitleaks too.
+  - New test `tests/run-scanners-hidden-settings.sh`, run in CI: 15 of its 27 checks fail with 0.8.0, none with this fix. The checks on names only run where the file system ignores case, so not on the Linux runner of the CI: they were run on macOS, with stand-in scanners and with the real gitleaks, Semgrep and Checkov.
+  - Not re-measured on the bench: no rule of the review changes.
+
 - **`run-scanners.sh`: ShellCheck also reads `*.command` files**, the scripts macOS runs on a double-click. Only `*.sh` and `*.bash` were looked for: in a repository whose only shell scripts are `.command` files, the summary said "not relevant, no shell scripts", and next to other scripts they were left out without a word.
   - The list of extensions is now written once, for the search that decides whether ShellCheck runs and for the one that feeds it.
   - A `.command` file written for a shell ShellCheck does not read (zsh) comes out as SC1071, so it is no longer silent either.
